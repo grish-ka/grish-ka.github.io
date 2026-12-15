@@ -13,6 +13,13 @@ Welcome to grish-ka's documentation!
     projects/sphinxBetterBlocks
     projects/codemass-code
     projects/minecraftClone
+    projects/OriginLoader
+
+.. toctree::
+    :titlesonly:
+    :caption: Releases:
+
+    releases
 
 .. toctree::
     :titlesonly:

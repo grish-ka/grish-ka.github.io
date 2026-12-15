@@ -41,3 +41,6 @@ exclude_patterns = [
 
 html_theme = 'furo' # You can change this to 'furo' if you have it installed alternatively you can use alabaster
 html_static_path = ['_static']
+# Release tracker for project pages (see _static/release-tracker.js)
+html_css_files = ["release-tracker.css"]
+html_js_files = [("release-tracker.js", {"defer": "defer"})]
