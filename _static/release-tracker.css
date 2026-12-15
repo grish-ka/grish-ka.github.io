@@ -218,3 +218,41 @@ li.rb-asset-source .rb-asset-name { font-weight: 400; }
   .rb-asset-dl, .rb-asset-date { display: none; }
 }
 .rb-footer { margin-top: 1em; }
+
+/* CI job page pieces: sidebar tasks, build numbers, sections, commits, permalinks */
+ul.rb-tasks { list-style: none; margin: 0; padding: 0.4em 0.3em; border-bottom: 1px solid var(--color-background-border); }
+ul.rb-tasks li { margin: 0; }
+a.rb-task {
+  display: block; padding: 0.35em 0.7em; border-radius: 6px; font-size: 0.9em;
+  color: var(--color-foreground-primary) !important; text-decoration: none !important;
+}
+a.rb-task:hover { background: var(--color-background-hover, rgba(127, 127, 127, 0.12)); }
+a.rb-task-current { font-weight: 700; background: var(--color-background-primary); box-shadow: inset 3px 0 0 var(--color-brand-primary); }
+.rb-sidebar-head { top: 0; }
+.rb-build-num { color: var(--color-foreground-secondary); font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.rb-title-num {
+  font-size: 0.8em; font-weight: 700; padding: 0.15em 0.6em; border-radius: 999px;
+  background: var(--color-background-secondary); border: 1px solid var(--color-background-border);
+  color: var(--color-foreground-secondary);
+}
+.rb-buildnav { display: flex; gap: 1.2em; margin-top: 0.6em; font-size: 0.85em; }
+.rb-buildnav a { text-decoration: none; }
+
+.rb-section { margin-top: 1.6em; }
+h3.rb-section-title {
+  display: flex; align-items: baseline; gap: 0.8em; flex-wrap: wrap;
+  font-size: 1.15em; margin: 0 0 0.6em !important; padding: 0 0 0.35em !important;
+  border-bottom: 1px solid var(--color-background-border); border-radius: 0;
+}
+.rb-section-link { margin-left: auto; font-size: 0.8em; font-weight: 400; }
+
+ul.rb-commits { list-style: none; margin: 0; padding: 0; }
+li.rb-commit { margin: 0; padding: 0.45em 0; border-top: 1px solid var(--color-background-border); display: flex; flex-direction: column; gap: 0.1em; }
+li.rb-commit:first-child { border-top: none; padding-top: 0; }
+.rb-commit-msg { font-weight: 600; font-size: 0.93em; overflow-wrap: anywhere; }
+.rb-commit-meta { font-size: 0.8em; color: var(--color-foreground-secondary); }
+a.rb-sha { font-family: var(--font-stack--monospace); }
+
+ul.rb-permalinks { margin: 0; padding-left: 1.2em; }
+ul.rb-permalinks li { margin: 0.2em 0; }

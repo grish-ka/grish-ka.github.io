@@ -288,14 +288,70 @@
     return c === "nightly" ? badge("Nightly", "nightly") : c === "prerelease" ? badge("Pre-release", "pre") : null;
   }
 
+  function formatDateTime(iso) {
+    return new Date(iso).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  }
+
+  function timeAgo(iso) {
+    var s = Math.max(0, (Date.now() - new Date(iso)) / 1000);
+    var steps = [[60, "second"], [60, "minute"], [24, "hour"], [30, "day"], [12, "month"], [Infinity, "year"]];
+    for (var i = 0; i < steps.length; i++) {
+      if (s < steps[i][0]) return plural(Math.floor(s), steps[i][1]) + " ago";
+      s /= steps[i][0];
+    }
+  }
+
+  function slimCommit(c) {
+    return {
+      sha: c.sha, html_url: c.html_url,
+      message: (c.commit.message || "").split("\n")[0],
+      author: c.author ? c.author.login : (c.commit.author && c.commit.author.name) || "unknown",
+      author_url: c.author ? c.author.html_url : null,
+      date: c.commit.author ? c.commit.author.date : null
+    };
+  }
+
+  function loadCommits(repo) {
+    return loadCached("repos/" + repo + "/commits?per_page=10", function (data) { return data.map(slimCommit); });
+  }
+
+  /** Commits in head that aren't in base, newest first (at most 30 kept). */
+  function loadCompare(repo, base, head) {
+    return loadCached("repos/" + repo + "/compare/" + encodeURIComponent(base) + "..." + encodeURIComponent(head), function (d) {
+      return { total: d.total_commits, html_url: d.html_url, commits: d.commits.slice(-30).reverse().map(slimCommit) };
+    });
+  }
+
+  function commitList(commits, repo) {
+    return el("ul", { class: "rb-commits" }, commits.map(function (c) {
+      return el("li", { class: "rb-commit" }, [
+        el("span", { class: "rb-commit-msg", text: c.message }),
+        el("span", { class: "rb-commit-meta" }, [
+          c.author_url ? el("a", { href: c.author_url, text: c.author }) : el("span", { text: c.author }),
+          document.createTextNode(c.date ? " · " + timeAgo(c.date) + " · " : " · "),
+          el("a", { class: "rb-sha", href: c.html_url, text: c.sha.slice(0, 7) })
+        ])
+      ]);
+    }));
+  }
+
+  function section(title, children, extra) {
+    return el("section", { class: "rb-section" }, [el("h3", { class: "rb-section-title" }, [el("span", { text: title }), extra || null])].concat(children));
+  }
+
+  /*
+   * Release browser, laid out like a CI job page (Jenkins style):
+   * top: project picker; left: tasks + Build History; main: the project's Status page
+   * (last successful artifacts, recent changes, permalinks) or one build, GitHub-release style,
+   * with the changes since the build before it. Address: #/<project> or #/<project>/<tag>.
+   */
   function initBrowser(root) {
     var projects;
     try { projects = JSON.parse(root.getAttribute("data-projects")); } catch (e) { projects = []; }
     if (!projects.length) return;
 
-    var state = { project: null, releases: [], filter: "all", tag: null, loadToken: 0 };
+    var state = { project: null, releases: [], numbers: null, filter: "all", tag: null, loadToken: 0, viewToken: 0 };
 
-    // Layout: header (project picker + project info), then sidebar (builds) | main (release)
     var picker = el("div", { class: "rb-picker" }, []);
     var info = el("div", { class: "rb-project" }, []);
     var sidebar = el("nav", { class: "rb-sidebar", "aria-label": "Builds" }, []);
@@ -327,7 +383,10 @@
       return projects.find(function (p) { return p.name.toLowerCase() === name; });
     }
 
-    // --- routing: #/<project>/<tag> ---
+    function hrefFor(tag) {
+      return "#/" + encodeURIComponent(state.project.name) + (tag ? "/" + encodeURIComponent(tag) : "");
+    }
+
     function go(projectName, tag) {
       var hash = "#/" + encodeURIComponent(projectName) + (tag ? "/" + encodeURIComponent(tag) : "");
       if (location.hash !== hash) location.hash = hash; else route();
@@ -349,7 +408,6 @@
       }
     }
 
-    // --- project ---
     function showProject() {
       var p = state.project;
       var token = ++state.loadToken;
@@ -361,8 +419,11 @@
       main.appendChild(el("p", { class: "rt-muted", text: "Loading " + p.name + "…" }));
 
       Promise.all([loadReleases(p.repo), loadRepo(p.repo).catch(function () { return null; })]).then(function (res) {
-        if (token !== state.loadToken) return; // switched project meanwhile
+        if (token !== state.loadToken) return;
         state.releases = sortByDate(res[0]);
+        // Build numbers: oldest release is #1, like a CI job's build counter
+        state.numbers = new Map();
+        state.releases.slice().reverse().forEach(function (r, i) { state.numbers.set(r, i + 1); });
         renderInfo(res[1]);
         renderSidebar();
         renderMain();
@@ -377,17 +438,10 @@
       });
     }
 
-    function latestStable() {
-      return state.releases.find(function (r) { return channelOf(r) === "stable"; }) || null;
-    }
-
+    function num(r) { return "#" + state.numbers.get(r); }
+    function latestOf(channel) { return state.releases.find(function (r) { return channelOf(r) === channel; }) || null; }
     function selectedRelease() {
-      var rs = state.releases;
-      if (state.tag) {
-        var hit = rs.find(function (r) { return r.tag_name === state.tag; });
-        if (hit) return hit;
-      }
-      return latestStable() || rs[0] || null;
+      return state.tag ? state.releases.find(function (r) { return r.tag_name === state.tag; }) || null : null;
     }
 
     function renderInfo(repo) {
@@ -399,20 +453,28 @@
         el("a", { class: "rb-project-repo", href: "https://github.com/" + p.repo, text: p.repo })
       ]));
       if (repo && repo.description) info.appendChild(el("p", { class: "rb-project-desc", text: repo.description }));
-      var stats = [plural(state.releases.length, "release"), plural(total, "download")];
+      var stats = [plural(state.releases.length, "build"), plural(total, "download")];
       if (repo) stats.unshift("★ " + repo.stargazers_count.toLocaleString());
       if (repo && repo.language) stats.push(repo.language);
       info.appendChild(el("p", { class: "rt-muted rb-project-stats", text: stats.join(" · ") }));
     }
 
-    // --- builds sidebar ---
+    // --- left: tasks + Build History ---
     function renderSidebar() {
       sidebar.textContent = "";
+      var p = state.project;
       var current = selectedRelease();
-      var latest = latestStable();
+      var latest = latestOf("stable");
+
+      var tasks = el("ul", { class: "rb-tasks" }, [
+        el("li", {}, [el("a", { class: "rb-task" + (current ? "" : " rb-task-current"), href: hrefFor(null), text: "Status" })]),
+        el("li", {}, [el("a", { class: "rb-task", href: "https://github.com/" + p.repo + "/commits", text: "Changes ↗" })]),
+        el("li", {}, [el("a", { class: "rb-task", href: "https://github.com/" + p.repo + "/releases", text: "GitHub releases ↗" })])
+      ]);
+      sidebar.appendChild(tasks);
+
       var counts = { all: state.releases.length, stable: 0, prerelease: 0, nightly: 0 };
       state.releases.forEach(function (r) { counts[channelOf(r)]++; });
-
       var filters = el("div", { class: "rb-filters", role: "group", "aria-label": "Filter builds" }, []);
       [["all", "All"], ["stable", "Stable"], ["prerelease", "Pre"], ["nightly", "Nightly"]].forEach(function (opt) {
         if (opt[0] !== "all" && !counts[opt[0]]) return;
@@ -422,17 +484,18 @@
         b.addEventListener("click", function () { state.filter = opt[0]; renderSidebar(); });
         filters.appendChild(b);
       });
-      sidebar.appendChild(el("div", { class: "rb-sidebar-head" }, [el("div", { class: "rb-eyebrow", text: "Builds" }), filters]));
+      sidebar.appendChild(el("div", { class: "rb-sidebar-head" }, [el("div", { class: "rb-eyebrow", text: "Build History" }), filters]));
 
       var list = el("ul", { class: "rb-builds" }, []);
       state.releases.forEach(function (r) {
         if (state.filter !== "all" && channelOf(r) !== state.filter) return;
-        var a = el("a", {
-          class: "rb-build rb-dot-" + channelOf(r) + (r === current ? " rb-build-current" : ""),
-          href: "#/" + encodeURIComponent(state.project.name) + "/" + encodeURIComponent(r.tag_name)
-        }, [
-          el("span", { class: "rb-build-name" }, [el("span", { text: r.tag_name }), channelBadge(r, r === latest)]),
-          el("span", { class: "rb-build-date", text: formatDate(r.published_at) })
+        var a = el("a", { class: "rb-build rb-dot-" + channelOf(r) + (r === current ? " rb-build-current" : ""), href: hrefFor(r.tag_name) }, [
+          el("span", { class: "rb-build-name" }, [
+            el("span", { class: "rb-build-num", text: num(r) }),
+            el("span", { text: r.tag_name }),
+            channelBadge(r, r === latest)
+          ]),
+          el("span", { class: "rb-build-date", text: formatDateTime(r.published_at) })
         ]);
         if (r === current) a.setAttribute("aria-current", "page");
         list.appendChild(el("li", {}, [a]));
@@ -441,50 +504,10 @@
       sidebar.appendChild(list);
     }
 
-    // --- the selected build, GitHub style ---
-    function renderMain() {
-      main.textContent = "";
-      var r = selectedRelease();
-      if (!r) {
-        main.appendChild(el("p", { class: "rt-muted", text: state.project.name + " has no releases yet." }));
-        return;
-      }
+    function assetsBox(r, withSource) {
       var p = state.project;
       var labels = p.labels || {};
-      var latest = latestStable();
-
-      var meta = el("div", { class: "rb-meta" }, []);
-      if (r.author) {
-        meta.appendChild(el("a", { class: "rb-author", href: r.author.html_url }, [
-          el("img", { src: r.author.avatar_url + "&s=40", alt: "", width: "20", height: "20" }),
-          el("strong", { text: r.author.login })
-        ]));
-        meta.appendChild(document.createTextNode(" released this " + formatDate(r.published_at)));
-      } else {
-        meta.appendChild(document.createTextNode("Released " + formatDate(r.published_at)));
-      }
-
-      var refs = el("div", { class: "rb-refs" }, [
-        el("a", { class: "rb-ref", href: "https://github.com/" + p.repo + "/tree/" + encodeURIComponent(r.tag_name) }, [
-          icon(ICON_TAG), el("span", { text: r.tag_name })
-        ]),
-        r.target_commitish ? el("span", { class: "rb-ref" }, [icon(ICON_BRANCH), el("span", { text: r.target_commitish.length === 40 ? r.target_commitish.slice(0, 7) : r.target_commitish })]) : null
-      ]);
-
-      main.appendChild(el("header", { class: "rb-release-head" }, [
-        el("div", { class: "rb-title-row" }, [
-          el("h2", { class: "rb-release-title", text: r.name || r.tag_name }),
-          channelBadge(r, r === latest)
-        ]),
-        meta,
-        refs
-      ]));
-
-      main.appendChild(el("div", { class: "rb-notes", html: r.body_html || "<p class=\"rt-muted\">No release notes.</p>" }));
-
-      // Assets, then GitHub's automatic source archives
-      var assets = sortAssets(r.assets, labels);
-      var rows = assets.map(function (a) {
+      var rows = sortAssets(r.assets, labels).map(function (a) {
         var label = assetLabel(a, labels);
         return el("li", { class: "rb-asset" }, [
           el("a", { class: "rb-asset-link", href: a.browser_download_url }, [
@@ -499,27 +522,149 @@
           el("span", { class: "rb-asset-date", text: formatDate(a.updated_at || r.published_at) })
         ]);
       });
-      ["zip", "tar.gz"].forEach(function (ext) {
-        rows.push(el("li", { class: "rb-asset rb-asset-source" }, [
-          el("a", { class: "rb-asset-link", href: "https://github.com/" + p.repo + "/archive/refs/tags/" + encodeURIComponent(r.tag_name) + "." + ext }, [
-            icon(ICON_ZIP), el("span", { class: "rb-asset-text" }, [el("span", { class: "rb-asset-name", text: "Source code (" + ext + ")" })])
-          ]),
-          el("span", { class: "rb-asset-size" }), el("span", { class: "rb-asset-dl" }),
-          el("span", { class: "rb-asset-date", text: formatDate(r.published_at) })
-        ]));
-      });
-      main.appendChild(el("section", { class: "rb-assets" }, [
+      if (withSource) {
+        ["zip", "tar.gz"].forEach(function (ext) {
+          rows.push(el("li", { class: "rb-asset rb-asset-source" }, [
+            el("a", { class: "rb-asset-link", href: "https://github.com/" + p.repo + "/archive/refs/tags/" + encodeURIComponent(r.tag_name) + "." + ext }, [
+              icon(ICON_ZIP), el("span", { class: "rb-asset-text" }, [el("span", { class: "rb-asset-name", text: "Source code (" + ext + ")" })])
+            ]),
+            el("span", { class: "rb-asset-size" }), el("span", { class: "rb-asset-dl" }),
+            el("span", { class: "rb-asset-date", text: formatDate(r.published_at) })
+          ]));
+        });
+      }
+      if (!rows.length) return el("p", { class: "rt-muted", text: "This build has no files." });
+      return el("section", { class: "rb-assets" }, [
         el("div", { class: "rb-assets-head" }, [
           el("strong", { text: "Assets" }),
           el("span", { class: "rb-count", text: String(rows.length) }),
           el("span", { class: "rt-muted rb-assets-total", text: plural(downloadsOf(r), "download") })
         ]),
         el("ul", { class: "rb-asset-list" }, rows)
+      ]);
+    }
+
+    /** Fills `box` with commits from an async loader; ignores results if the view changed meanwhile. */
+    function fillAsync(box, promise, render) {
+      var token = state.viewToken;
+      box.appendChild(el("p", { class: "rt-muted", text: "Loading…" }));
+      promise.then(function (data) {
+        if (token !== state.viewToken) return;
+        box.textContent = "";
+        render(data);
+      }).catch(function () {
+        if (token !== state.viewToken) return;
+        box.textContent = "";
+        box.appendChild(el("p", { class: "rt-muted", text: "Couldn't load changes from GitHub right now." }));
+      });
+    }
+
+    function renderMain() {
+      state.viewToken++;
+      main.textContent = "";
+      if (!state.releases.length) {
+        main.appendChild(el("p", { class: "rt-muted", text: state.project.name + " has no builds yet." }));
+        return;
+      }
+      var r = selectedRelease();
+      if (r) renderBuild(r); else renderStatus();
+    }
+
+    // --- Status: the job page ---
+    function renderStatus() {
+      var p = state.project;
+      var stable = latestOf("stable") || state.releases[0];
+
+      main.appendChild(el("header", { class: "rb-release-head" }, [
+        el("h2", { class: "rb-release-title", text: "Project " + p.name }),
+        el("div", { class: "rb-meta", text: "Last build " + num(state.releases[0]) + " (" + state.releases[0].tag_name + "), " + timeAgo(state.releases[0].published_at) })
       ]));
 
-      main.appendChild(el("p", { class: "rt-muted rb-footer" }, [
-        el("a", { href: r.html_url, text: "View " + r.tag_name + " on GitHub" })
+      main.appendChild(section("Last Successful Artifacts", [assetsBox(stable, false)],
+        el("a", { class: "rb-section-link", href: hrefFor(stable.tag_name), text: num(stable) + " · " + stable.tag_name })));
+
+      var changes = el("div", {}, []);
+      main.appendChild(section("Recent Changes", [changes],
+        el("a", { class: "rb-section-link", href: "https://github.com/" + p.repo + "/commits", text: "All commits ↗" })));
+      fillAsync(changes, loadCommits(p.repo), function (commits) {
+        changes.appendChild(commits.length ? commitList(commits, p.repo) : el("p", { class: "rt-muted", text: "No commits." }));
+      });
+
+      var links = [
+        ["Last build", state.releases[0]],
+        ["Last stable build", latestOf("stable")],
+        ["Last pre-release build", latestOf("prerelease")],
+        ["Last nightly build", latestOf("nightly")]
+      ].filter(function (x) { return x[1]; });
+      main.appendChild(section("Permalinks", [el("ul", { class: "rb-permalinks" }, links.map(function (x) {
+        return el("li", {}, [
+          el("a", { href: hrefFor(x[1].tag_name), text: x[0] + " (" + num(x[1]) + ", " + x[1].tag_name + ")" }),
+          el("span", { class: "rt-muted", text: ", " + timeAgo(x[1].published_at) })
+        ]);
+      }))]));
+    }
+
+    // --- one build, GitHub-release style ---
+    function renderBuild(r) {
+      var p = state.project;
+      var latest = latestOf("stable");
+      var idx = state.releases.indexOf(r);
+      // Changes are counted from the build before this one, skipping nightlies: their tag moves on every
+      // push, so it usually sits on the same commit as the newest release and would show no changes.
+      var prev = state.releases.slice(idx + 1).find(function (x) { return channelOf(x) !== "nightly"; }) || null;
+
+      var meta = el("div", { class: "rb-meta" }, []);
+      if (r.author) {
+        meta.appendChild(el("a", { class: "rb-author", href: r.author.html_url }, [
+          el("img", { src: r.author.avatar_url + "&s=40", alt: "", width: "20", height: "20" }),
+          el("strong", { text: r.author.login })
+        ]));
+        meta.appendChild(document.createTextNode(" released this " + formatDateTime(r.published_at) + " (" + timeAgo(r.published_at) + ")"));
+      } else {
+        meta.appendChild(document.createTextNode("Released " + formatDateTime(r.published_at)));
+      }
+
+      var nav = el("div", { class: "rb-buildnav" }, [
+        state.releases[idx + 1] ? el("a", { href: hrefFor(state.releases[idx + 1].tag_name), text: "← Previous build" }) : null,
+        idx > 0 ? el("a", { href: hrefFor(state.releases[idx - 1].tag_name), text: "Next build →" }) : null
+      ]);
+
+      main.appendChild(el("header", { class: "rb-release-head" }, [
+        el("div", { class: "rb-title-row" }, [
+          el("span", { class: "rb-title-num", text: "Build " + num(r) }),
+          el("h2", { class: "rb-release-title", text: r.name || r.tag_name }),
+          channelBadge(r, r === latest)
+        ]),
+        meta,
+        el("div", { class: "rb-refs" }, [
+          el("a", { class: "rb-ref", href: "https://github.com/" + p.repo + "/tree/" + encodeURIComponent(r.tag_name) }, [icon(ICON_TAG), el("span", { text: r.tag_name })]),
+          r.target_commitish ? el("span", { class: "rb-ref" }, [icon(ICON_BRANCH), el("span", { text: r.target_commitish.length === 40 ? r.target_commitish.slice(0, 7) : r.target_commitish })]) : null
+        ]),
+        nav
       ]));
+
+      main.appendChild(el("div", { class: "rb-notes", html: r.body_html || "<p class=\"rt-muted\">No release notes.</p>" }));
+      main.appendChild(assetsBox(r, true));
+
+      var changes = el("div", {}, []);
+      if (prev) {
+        main.appendChild(section("Changes", [changes],
+          el("span", { class: "rb-section-link rt-muted", text: "since " + num(prev) + " (" + prev.tag_name + ")" })));
+        fillAsync(changes, loadCompare(p.repo, prev.tag_name, r.tag_name), function (cmp) {
+          if (!cmp.commits.length) { changes.appendChild(el("p", { class: "rt-muted", text: "No changes." })); return; }
+          changes.appendChild(commitList(cmp.commits, p.repo));
+          if (cmp.total > cmp.commits.length) {
+            changes.appendChild(el("p", { class: "rt-muted" }, [
+              document.createTextNode("…and " + (cmp.total - cmp.commits.length) + " more. "),
+              el("a", { href: cmp.html_url, text: "See all on GitHub" })
+            ]));
+          }
+        });
+      } else {
+        main.appendChild(section("Changes", [el("p", { class: "rt-muted", text: "First build." })]));
+      }
+
+      main.appendChild(el("p", { class: "rt-muted rb-footer" }, [el("a", { href: r.html_url, text: "View " + r.tag_name + " on GitHub" })]));
     }
 
     window.addEventListener("hashchange", route);
