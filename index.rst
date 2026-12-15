@@ -17,6 +17,12 @@ Welcome to grish-ka's documentation!
 
 .. toctree::
     :titlesonly:
+    :caption: Releases:
+
+    releases
+
+.. toctree::
+    :titlesonly:
     :caption: Games:
 
     projects/dlctest

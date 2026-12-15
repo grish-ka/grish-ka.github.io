@@ -61,6 +61,8 @@ Releases
      </noscript>
    </div>
 
+`Browse every OriginLoader build <../releases.html#/OriginLoader>`_ on the Releases page.
+
 **Stable** releases are tested builds. **Pre-releases** are alphas and betas. **Nightly** is an
 automatic build of the newest code, replaced on every change: it may break.
 
