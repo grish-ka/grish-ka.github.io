@@ -256,3 +256,12 @@ a.rb-sha { font-family: var(--font-stack--monospace); }
 
 ul.rb-permalinks { margin: 0; padding-left: 1.2em; }
 ul.rb-permalinks li { margin: 0.2em 0; }
+
+/* "Updated … ago · Refresh" under the project stats */
+.rb-updated { display: flex; align-items: center; gap: 0.6em; flex-wrap: wrap; margin: 0.2em 0 0; font-size: 0.85em; }
+.rb-refresh {
+  font: inherit; cursor: pointer; padding: 0.1em 0.7em; border-radius: 999px;
+  border: 1px solid var(--color-background-border);
+  background: var(--color-background-primary); color: var(--color-foreground-primary);
+}
+.rb-refresh:hover { border-color: var(--color-brand-primary); }
