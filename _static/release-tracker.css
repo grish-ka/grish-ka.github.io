@@ -1,0 +1,267 @@
+/* Release tracker (release-tracker.js). Uses Furo's colour variables, so light and dark mode follow the theme. */
+
+.release-tracker {
+  margin: 1.5em 0;
+  --rt-radius: 8px;
+  --rt-green: #2da44e;
+  --rt-amber: #bf8700;
+  --rt-purple: #8250df;
+}
+
+.rt-muted { color: var(--color-foreground-secondary); font-size: 0.9em; }
+.rt-error { color: var(--color-problematic, #d1242f); }
+
+/* Latest release card */
+.rt-latest {
+  border: 1px solid var(--color-background-border);
+  border-left: 5px solid var(--rt-green);
+  border-radius: var(--rt-radius);
+  background: var(--color-background-secondary);
+  padding: 1.2em 1.4em;
+  margin-bottom: 2em;
+}
+.rt-latest-head { display: flex; justify-content: space-between; gap: 1em; flex-wrap: wrap; }
+.rt-eyebrow {
+  text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.75em; font-weight: 700;
+  color: var(--rt-green);
+}
+.rt-latest-version { font-size: 1.8em; font-weight: 700; line-height: 1.2; margin: 0.1em 0; }
+.rt-stat { text-align: right; }
+.rt-stat-number { font-size: 1.8em; font-weight: 700; line-height: 1.2; }
+
+.rt-buttons { display: flex; gap: 0.6em; flex-wrap: wrap; margin-top: 1em; }
+.rt-button {
+  display: inline-flex; flex-direction: column; justify-content: center;
+  padding: 0.55em 1.1em; border-radius: 6px;
+  border: 1px solid var(--color-background-border);
+  background: var(--color-background-primary);
+  color: var(--color-foreground-primary) !important;
+  text-decoration: none !important; font-weight: 600;
+}
+.rt-button:hover { border-color: var(--color-brand-primary); }
+.rt-button small { font-weight: 400; font-size: 0.78em; opacity: 0.85; }
+.rt-button-primary { background: var(--rt-green); border-color: var(--rt-green); color: #fff !important; }
+.rt-button-primary:hover { filter: brightness(1.08); border-color: var(--rt-green); }
+
+/* Toolbar and filters */
+.rt-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 1em; flex-wrap: wrap; margin-bottom: 0.8em; }
+.rt-heading { margin: 0 !important; }
+.rt-filters { display: flex; gap: 0.4em; flex-wrap: wrap; }
+.rt-filter {
+  font: inherit; font-size: 0.85em; cursor: pointer;
+  padding: 0.3em 0.8em; border-radius: 999px;
+  border: 1px solid var(--color-background-border);
+  background: var(--color-background-primary); color: var(--color-foreground-primary);
+}
+.rt-filter[aria-pressed="true"] { background: var(--color-brand-primary); border-color: var(--color-brand-primary); color: #fff; }
+.rt-filter-count { margin-left: 0.45em; opacity: 0.75; }
+
+/* Release list: a simple timeline */
+ul.rt-list { list-style: none; margin: 0; padding: 0 0 0 1.1em; border-left: 2px solid var(--color-background-border); }
+li.rt-release { position: relative; margin: 0 0 1.4em; padding-left: 0.6em; }
+li.rt-release::before {
+  content: ""; position: absolute; left: -1.62em; top: 0.45em;
+  width: 0.75em; height: 0.75em; border-radius: 50%;
+  background: var(--color-background-primary); border: 2px solid var(--rt-green);
+}
+li.rt-channel-prerelease::before { border-color: var(--rt-amber); }
+li.rt-channel-nightly::before { border-color: var(--rt-purple); }
+
+.rt-release-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.5em; }
+.rt-release-tag { font-size: 1.15em; font-weight: 700; }
+.rt-release-date { margin-left: auto; }
+
+.rt-badges { display: inline-flex; gap: 0.3em; }
+.rt-badge { font-size: 0.72em; font-weight: 700; padding: 0.1em 0.55em; border-radius: 999px; border: 1px solid; }
+.rt-badge-latest { color: var(--rt-green); border-color: var(--rt-green); }
+.rt-badge-pre { color: var(--rt-amber); border-color: var(--rt-amber); }
+.rt-badge-nightly { color: var(--rt-purple); border-color: var(--rt-purple); }
+
+ul.rt-assets {
+  list-style: none; margin: 0.6em 0 0; padding: 0;
+  border: 1px solid var(--color-background-border); border-radius: var(--rt-radius); overflow: hidden;
+}
+li.rt-asset {
+  display: flex; justify-content: space-between; align-items: center; gap: 1em; flex-wrap: wrap;
+  margin: 0; padding: 0.45em 0.8em; border-top: 1px solid var(--color-background-border);
+}
+li.rt-asset:first-child { border-top: none; }
+li.rt-asset:nth-child(even) { background: var(--color-background-secondary); }
+.rt-asset-name { text-decoration: none !important; }
+.rt-asset-label { font-weight: 600; }
+.rt-asset-file { margin-left: 0.6em; font-family: var(--font-stack--monospace); font-size: 0.8em; color: var(--color-foreground-secondary); }
+.rt-asset-meta { font-size: 0.82em; color: var(--color-foreground-secondary); white-space: nowrap; }
+
+details.rt-notes { margin-top: 0.5em; }
+details.rt-notes summary { cursor: pointer; font-size: 0.9em; color: var(--color-foreground-secondary); }
+.rt-notes-body { padding: 0.2em 0 0 0.9em; border-left: 3px solid var(--color-background-border); margin-top: 0.4em; font-size: 0.92em; }
+.rt-notes-body h2 { font-size: 1.05em; margin: 0.6em 0 0.3em; }
+
+.rt-footer { margin-top: 0.5em; }
+
+/* ------------------------------------------------------------------------------------------
+ * Release browser (releases page): project picker on top, builds on the left, release on the right
+ * ------------------------------------------------------------------------------------------ */
+
+/* Pages with a browser get a wider content column and no right-hand table of contents */
+@media (min-width: 67em) {
+  .main:has(.release-browser) .content { width: auto; flex: 1 1 auto; max-width: 76em; }
+  .main:has(.release-browser) .toc-drawer { display: none; }
+}
+
+.release-browser {
+  margin: 1em 0 2em;
+  --rt-radius: 8px;
+  --rt-green: #2da44e;
+  --rt-amber: #bf8700;
+  --rt-purple: #8250df;
+}
+
+/* Header: picker + project info */
+.rb-header { border-bottom: 1px solid var(--color-background-border); padding-bottom: 1em; margin-bottom: 1.2em; }
+.rb-picker { display: flex; flex-wrap: wrap; gap: 0.4em; align-items: center; margin-bottom: 1em; }
+.rb-pill, .rb-select {
+  font: inherit; font-size: 0.9em; cursor: pointer;
+  padding: 0.35em 0.95em; border-radius: 999px;
+  border: 1px solid var(--color-background-border);
+  background: var(--color-background-primary); color: var(--color-foreground-primary);
+}
+.rb-pill:hover, .rb-select:hover { border-color: var(--color-brand-primary); }
+.rb-pill[aria-pressed="true"] { background: var(--color-brand-primary); border-color: var(--color-brand-primary); color: #fff; }
+.rb-select { padding-right: 0.6em; }
+
+.rb-project-title { display: flex; align-items: baseline; gap: 0.8em; flex-wrap: wrap; }
+h2.rb-project-name { margin: 0 !important; font-size: 1.6em; }
+.rb-project-repo { font-size: 0.9em; }
+.rb-project-desc { margin: 0.3em 0 0.1em; }
+.rb-project-stats { margin: 0.2em 0 0; }
+
+/* Body: builds | release */
+.rb-body { display: grid; grid-template-columns: 15.5em minmax(0, 1fr); gap: 1.6em; align-items: start; }
+@media (max-width: 48em) { .rb-body { grid-template-columns: 1fr; } }
+
+.rb-sidebar {
+  position: sticky; top: 1em;
+  max-height: calc(100vh - 2em); overflow: auto;
+  border: 1px solid var(--color-background-border); border-radius: var(--rt-radius);
+  background: var(--color-background-secondary);
+}
+@media (max-width: 48em) { .rb-sidebar { position: static; max-height: 22em; } }
+.rb-sidebar-head {
+  position: sticky; top: 0; z-index: 1;
+  padding: 0.7em 0.8em; background: var(--color-background-secondary);
+  border-bottom: 1px solid var(--color-background-border);
+}
+.rb-eyebrow { text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.72em; font-weight: 700; color: var(--color-foreground-secondary); margin-bottom: 0.45em; }
+.rb-filters { display: flex; flex-wrap: wrap; gap: 0.3em; }
+.rb-filters .rt-filter { font-size: 0.78em; padding: 0.2em 0.6em; }
+
+ul.rb-builds { list-style: none; margin: 0; padding: 0.3em; }
+ul.rb-builds li { margin: 0; }
+.rb-empty { padding: 0.6em; }
+a.rb-build {
+  display: flex; flex-direction: column; gap: 0.1em;
+  padding: 0.45em 0.6em 0.45em 1.5em; border-radius: 6px; position: relative;
+  color: var(--color-foreground-primary) !important; text-decoration: none !important;
+}
+a.rb-build::before {
+  content: ""; position: absolute; left: 0.55em; top: 0.78em;
+  width: 0.5em; height: 0.5em; border-radius: 50%; background: var(--rt-green);
+}
+a.rb-dot-prerelease::before { background: var(--rt-amber); }
+a.rb-dot-nightly::before { background: var(--rt-purple); }
+a.rb-build:hover { background: var(--color-background-hover, rgba(127, 127, 127, 0.12)); }
+a.rb-build-current { background: var(--color-background-primary); box-shadow: inset 3px 0 0 var(--color-brand-primary); }
+.rb-build-name { display: flex; align-items: center; gap: 0.4em; flex-wrap: wrap; font-weight: 600; font-size: 0.92em; word-break: break-all; }
+.rb-build-date { font-size: 0.78em; color: var(--color-foreground-secondary); }
+.rb-build-name .rt-badge { font-size: 0.65em; }
+
+/* Main: one release, GitHub style */
+.rb-main {
+  border: 1px solid var(--color-background-border); border-radius: var(--rt-radius);
+  padding: 1.2em 1.5em; min-height: 12em;
+}
+.rb-release-head { border-bottom: 1px solid var(--color-background-border); padding-bottom: 0.9em; margin-bottom: 1em; }
+.rb-title-row { display: flex; align-items: center; gap: 0.6em; flex-wrap: wrap; }
+h2.rb-release-title { margin: 0 !important; font-size: 1.7em; }
+.rb-title-row .rt-badge { font-size: 0.8em; }
+.rb-meta { margin-top: 0.5em; font-size: 0.9em; color: var(--color-foreground-secondary); display: flex; align-items: center; flex-wrap: wrap; gap: 0.1em; }
+a.rb-author { display: inline-flex; align-items: center; gap: 0.4em; color: var(--color-foreground-primary) !important; text-decoration: none !important; }
+a.rb-author img { border-radius: 50%; }
+.rb-refs { display: flex; gap: 1em; flex-wrap: wrap; margin-top: 0.5em; font-size: 0.85em; }
+.rb-ref { display: inline-flex; align-items: center; gap: 0.3em; color: var(--color-foreground-secondary) !important; font-family: var(--font-stack--monospace); text-decoration: none !important; }
+a.rb-ref:hover { color: var(--color-brand-primary) !important; }
+.rb-icon { display: inline-flex; color: var(--color-foreground-secondary); }
+
+.rb-notes { font-size: 0.95em; }
+.rb-notes h1, .rb-notes h2, .rb-notes h3 { font-size: 1.15em; margin: 0.8em 0 0.4em; padding: 0; }
+.rb-notes > :first-child { margin-top: 0; }
+
+.rb-assets { margin-top: 1.4em; border: 1px solid var(--color-background-border); border-radius: var(--rt-radius); overflow: hidden; }
+.rb-assets-head { display: flex; align-items: center; gap: 0.5em; padding: 0.6em 1em; background: var(--color-background-secondary); border-bottom: 1px solid var(--color-background-border); }
+.rb-count { font-size: 0.75em; font-weight: 700; padding: 0.05em 0.5em; border-radius: 999px; background: var(--color-background-border); }
+.rb-assets-total { margin-left: auto; }
+ul.rb-asset-list { list-style: none; margin: 0; padding: 0; }
+li.rb-asset {
+  display: grid; grid-template-columns: minmax(0, 1fr) 6em 8.5em 7em; gap: 0.8em; align-items: center;
+  margin: 0; padding: 0.5em 1em; border-top: 1px solid var(--color-background-border); font-size: 0.9em;
+}
+li.rb-asset:first-child { border-top: none; }
+a.rb-asset-link { display: inline-flex; align-items: center; gap: 0.5em; min-width: 0; text-decoration: none !important; }
+.rb-asset-text { display: flex; flex-direction: column; min-width: 0; }
+.rb-asset-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rb-asset-label { font-size: 0.8em; color: var(--color-foreground-secondary); }
+.rb-asset-size, .rb-asset-dl, .rb-asset-date { color: var(--color-foreground-secondary); font-size: 0.88em; text-align: right; white-space: nowrap; }
+li.rb-asset-source .rb-asset-name { font-weight: 400; }
+@media (max-width: 48em) {
+  li.rb-asset { grid-template-columns: minmax(0, 1fr) auto; }
+  .rb-asset-dl, .rb-asset-date { display: none; }
+}
+.rb-footer { margin-top: 1em; }
+
+/* CI job page pieces: sidebar tasks, build numbers, sections, commits, permalinks */
+ul.rb-tasks { list-style: none; margin: 0; padding: 0.4em 0.3em; border-bottom: 1px solid var(--color-background-border); }
+ul.rb-tasks li { margin: 0; }
+a.rb-task {
+  display: block; padding: 0.35em 0.7em; border-radius: 6px; font-size: 0.9em;
+  color: var(--color-foreground-primary) !important; text-decoration: none !important;
+}
+a.rb-task:hover { background: var(--color-background-hover, rgba(127, 127, 127, 0.12)); }
+a.rb-task-current { font-weight: 700; background: var(--color-background-primary); box-shadow: inset 3px 0 0 var(--color-brand-primary); }
+.rb-sidebar-head { top: 0; }
+.rb-build-num { color: var(--color-foreground-secondary); font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.rb-title-num {
+  font-size: 0.8em; font-weight: 700; padding: 0.15em 0.6em; border-radius: 999px;
+  background: var(--color-background-secondary); border: 1px solid var(--color-background-border);
+  color: var(--color-foreground-secondary);
+}
+.rb-buildnav { display: flex; gap: 1.2em; margin-top: 0.6em; font-size: 0.85em; }
+.rb-buildnav a { text-decoration: none; }
+
+.rb-section { margin-top: 1.6em; }
+h3.rb-section-title {
+  display: flex; align-items: baseline; gap: 0.8em; flex-wrap: wrap;
+  font-size: 1.15em; margin: 0 0 0.6em !important; padding: 0 0 0.35em !important;
+  border-bottom: 1px solid var(--color-background-border); border-radius: 0;
+}
+.rb-section-link { margin-left: auto; font-size: 0.8em; font-weight: 400; }
+
+ul.rb-commits { list-style: none; margin: 0; padding: 0; }
+li.rb-commit { margin: 0; padding: 0.45em 0; border-top: 1px solid var(--color-background-border); display: flex; flex-direction: column; gap: 0.1em; }
+li.rb-commit:first-child { border-top: none; padding-top: 0; }
+.rb-commit-msg { font-weight: 600; font-size: 0.93em; overflow-wrap: anywhere; }
+.rb-commit-meta { font-size: 0.8em; color: var(--color-foreground-secondary); }
+a.rb-sha { font-family: var(--font-stack--monospace); }
+
+ul.rb-permalinks { margin: 0; padding-left: 1.2em; }
+ul.rb-permalinks li { margin: 0.2em 0; }
+
+/* "Updated … ago · Refresh" under the project stats */
+.rb-updated { display: flex; align-items: center; gap: 0.6em; flex-wrap: wrap; margin: 0.2em 0 0; font-size: 0.85em; }
+.rb-refresh {
+  font: inherit; cursor: pointer; padding: 0.1em 0.7em; border-radius: 999px;
+  border: 1px solid var(--color-background-border);
+  background: var(--color-background-primary); color: var(--color-foreground-primary);
+}
+.rb-refresh:hover { border-color: var(--color-brand-primary); }
