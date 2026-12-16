@@ -18,7 +18,12 @@
 (function () {
   "use strict";
 
-  var CACHE_MS = 10 * 60 * 1000;
+  var CACHE_MS = 5 * 60 * 1000;
+
+  // GitHub allows 60 unauthenticated API requests an hour per visitor's IP, and every request counts,
+  // even a "304 Not Modified". Automatic checks stop when fewer than this many are left.
+  var RESERVE = 10;
+  var rateRemaining = null; // from X-RateLimit-Remaining on the last response, null until known
 
   function el(tag, attrs, children) {
     var node = document.createElement(tag);
@@ -58,16 +63,40 @@
     return release.assets.reduce(function (sum, a) { return sum + a.download_count; }, 0);
   }
 
-  /** GET a GitHub API path, cached in localStorage; on failure falls back to a stale copy. */
-  function loadCached(path, transform) {
-    var key = "release-tracker:" + path;
+  function cacheKey(path) {
+    return "release-tracker:" + path;
+  }
+
+  /** When a path was last fetched from GitHub (ms since epoch), or 0 if never. */
+  function fetchedAt(path) {
+    try {
+      var cached = JSON.parse(localStorage.getItem(cacheKey(path)));
+      return cached ? cached.time : 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  /** Forgets a cached path, so the next load fetches it again. */
+  function forget(path) {
+    try { localStorage.removeItem(cacheKey(path)); } catch (e) { /* ignore */ }
+  }
+
+  /**
+   * GET a GitHub API path, cached in localStorage for CACHE_MS; on failure falls back to a stale copy.
+   * With {@code force}, skips the cache and asks GitHub.
+   */
+  function loadCached(path, transform, force) {
+    var key = cacheKey(path);
     var cached = null;
     try { cached = JSON.parse(localStorage.getItem(key)); } catch (e) { /* ignore */ }
-    if (cached && Date.now() - cached.time < CACHE_MS) return Promise.resolve(cached.data);
+    if (!force && cached && Date.now() - cached.time < CACHE_MS) return Promise.resolve(cached.data);
 
     return fetch("https://api.github.com/" + path, {
       headers: { Accept: "application/vnd.github.html+json" } // adds body_html, rendered and sanitized by GitHub
     }).then(function (res) {
+      var left = parseInt(res.headers.get("X-RateLimit-Remaining"), 10);
+      if (!isNaN(left)) rateRemaining = left;
       if (!res.ok) throw new Error("GitHub answered " + res.status);
       return res.json();
     }).then(function (data) {
@@ -80,8 +109,16 @@
     });
   }
 
-  function loadReleases(repo) {
-    return loadCached("repos/" + repo + "/releases?per_page=50", function (data) {
+  function releasesPath(repo) {
+    return "repos/" + repo + "/releases?per_page=50";
+  }
+
+  function commitsPath(repo) {
+    return "repos/" + repo + "/commits?per_page=10";
+  }
+
+  function loadReleases(repo, force) {
+    return loadCached(releasesPath(repo), function (data) {
       return data.filter(function (r) { return !r.draft; }).map(function (r) {
         // Keep only what the pages use, so the cache stays small
         return {
@@ -94,7 +131,7 @@
           })
         };
       });
-    });
+    }, force);
   }
 
   function loadRepo(repo) {
@@ -312,7 +349,7 @@
   }
 
   function loadCommits(repo) {
-    return loadCached("repos/" + repo + "/commits?per_page=10", function (data) { return data.map(slimCommit); });
+    return loadCached(commitsPath(repo), function (data) { return data.map(slimCommit); });
   }
 
   /** Commits in head that aren't in base, newest first (at most 30 kept). */
@@ -350,7 +387,8 @@
     try { projects = JSON.parse(root.getAttribute("data-projects")); } catch (e) { projects = []; }
     if (!projects.length) return;
 
-    var state = { project: null, releases: [], numbers: null, filter: "all", tag: null, loadToken: 0, viewToken: 0 };
+    var state = { project: null, releases: [], numbers: null, repo: null, dataTime: 0, checking: false, filter: "all", tag: null, loadToken: 0, viewToken: 0 };
+    var statusText = null; // the "Updated … ago" text in the project header
 
     var picker = el("div", { class: "rb-picker" }, []);
     var info = el("div", { class: "rb-project" }, []);
@@ -414,17 +452,18 @@
       pills.forEach(function (b) { b.setAttribute("aria-pressed", b._project === p ? "true" : "false"); });
       if (select) select.value = p.featured ? "" : p.name;
       info.textContent = "";
+      statusText = null;
+      state.numbers = null;
+      state.checking = false;
       sidebar.textContent = "";
       main.textContent = "";
       main.appendChild(el("p", { class: "rt-muted", text: "Loading " + p.name + "…" }));
 
       Promise.all([loadReleases(p.repo), loadRepo(p.repo).catch(function () { return null; })]).then(function (res) {
         if (token !== state.loadToken) return;
-        state.releases = sortByDate(res[0]);
-        // Build numbers: oldest release is #1, like a CI job's build counter
-        state.numbers = new Map();
-        state.releases.slice().reverse().forEach(function (r, i) { state.numbers.set(r, i + 1); });
-        renderInfo(res[1]);
+        setReleases(res[0]);
+        state.repo = res[1];
+        renderInfo();
         renderSidebar();
         renderMain();
       }).catch(function (err) {
@@ -444,7 +483,74 @@
       return state.tag ? state.releases.find(function (r) { return r.tag_name === state.tag; }) || null : null;
     }
 
-    function renderInfo(repo) {
+    function setReleases(list) {
+      state.releases = sortByDate(list);
+      // Build numbers: oldest release is #1, like a CI job's build counter
+      state.numbers = new Map();
+      state.releases.slice().reverse().forEach(function (r, i) { state.numbers.set(r, i + 1); });
+      state.dataTime = fetchedAt(releasesPath(state.project.repo)) || Date.now();
+    }
+
+    // --- keeping the open project up to date ---
+
+    function updateStatus() {
+      if (!statusText) return;
+      var text;
+      if (state.checking) {
+        text = "Checking for new builds…";
+      } else {
+        var age = Date.now() - state.dataTime;
+        text = "Updated " + (age < 60 * 1000 ? "just now" : timeAgo(new Date(state.dataTime).toISOString()));
+        if (rateRemaining !== null && rateRemaining < RESERVE) text += " · automatic checks paused (GitHub's hourly limit)";
+      }
+      statusText.textContent = text;
+    }
+
+    /**
+     * Fetches the open project's releases again (or, with {@code fromCache}, picks up what another
+     * tab fetched) and redraws if anything changed. Automatic checks hold back near the rate limit;
+     * the Refresh button always asks.
+     */
+    function refresh(manual, fromCache) {
+      var p = state.project;
+      if (!p || state.checking || !state.numbers) return;
+      if (!manual && !fromCache && rateRemaining !== null && rateRemaining < RESERVE) {
+        updateStatus();
+        return;
+      }
+      var token = state.loadToken;
+      state.checking = !fromCache;
+      updateStatus();
+      loadReleases(p.repo, !fromCache).then(function (list) {
+        if (token !== state.loadToken) return;
+        var before = JSON.stringify(state.releases);
+        var newTime = fetchedAt(releasesPath(p.repo));
+        if (JSON.stringify(sortByDate(list)) !== before) {
+          forget(commitsPath(p.repo)); // a new build usually means new commits too
+          setReleases(list);
+          renderInfo();
+          renderSidebar();
+          renderMain();
+        } else if (newTime) {
+          state.dataTime = newTime;
+        }
+      }).catch(function () { /* keep showing what we have */ }).then(function () {
+        if (token !== state.loadToken) return;
+        state.checking = false;
+        updateStatus();
+      });
+    }
+
+    function tick() {
+      if (document.hidden || !state.project || !state.numbers) return;
+      var last = fetchedAt(releasesPath(state.project.repo));
+      if (Date.now() - last >= CACHE_MS) refresh(false, false);   // due for a check
+      else if (last > state.dataTime) refresh(false, true);      // another tab already checked
+      else updateStatus();
+    }
+
+    function renderInfo() {
+      var repo = state.repo;
       var p = state.project;
       var total = state.releases.reduce(function (s, r) { return s + downloadsOf(r); }, 0);
       info.textContent = "";
@@ -457,6 +563,12 @@
       if (repo) stats.unshift("★ " + repo.stargazers_count.toLocaleString());
       if (repo && repo.language) stats.push(repo.language);
       info.appendChild(el("p", { class: "rt-muted rb-project-stats", text: stats.join(" · ") }));
+
+      statusText = el("span", {});
+      var refreshButton = el("button", { type: "button", class: "rb-refresh", text: "Refresh" });
+      refreshButton.addEventListener("click", function () { refresh(true, false); });
+      info.appendChild(el("p", { class: "rt-muted rb-updated", "aria-live": "polite" }, [statusText, refreshButton]));
+      updateStatus();
     }
 
     // --- left: tasks + Build History ---
@@ -668,6 +780,9 @@
     }
 
     window.addEventListener("hashchange", route);
+    // Check for new builds every 5 minutes while the page is visible, and on coming back to it
+    setInterval(tick, 30 * 1000);
+    document.addEventListener("visibilitychange", tick);
     route();
   }
 
